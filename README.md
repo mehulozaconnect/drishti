@@ -1,20 +1,9 @@
-# Drishti — your morning, briefed
+# Drishti — your newspaper
 
-A personal news app: Mumbai and Malad, India, world, markets, gold and silver, SIP and mutual funds, Bollywood, movies, viral, phones, gadgets, health and spiritual — only from trusted publishers, cross-checked across outlets, with 60-word summaries.
+Upload today's e-paper (PDF) or photos of the pages. Drishti splits it into stories on your phone and lays them out like a newspaper, section by section (Front page, Mumbai, India, World, Business, Sports, Entertainment, Opinion), with the paper's own photos.
 
-**Open the app:** https://mehulozaconnect.github.io/drishti/
+- E-paper PDFs need no setup: stories, text and photos are read straight from the PDF on the phone.
+- Optional free Gemini key (Settings): reads photos of pages, fills in any story the PDF hides, and explains stories simply.
+- Papers stay on your phone for 7 days. Nothing is uploaded anywhere.
 
-## How it works
-- `scripts/fetch.mjs` runs on GitHub Actions every 30 minutes. It reads trusted feeds (`scripts/sources.mjs`), groups the same story across outlets ("Confirmed by N sources"), ranks the must-know stories, flags related fact-checks, pulls market data, and writes `data/*.json`.
-- The app (`index.html`, `js/`, `css/`) is a static installable web app served by GitHub Pages. Weather comes live from Open-Meteo for your current location.
-
-## Optional settings (repo → Settings → Secrets and variables → Actions)
-| Secret | What it does |
-|---|---|
-| `GEMINI_API_KEY` | AI 60-word summaries for Quick 60 (free key from aistudio.google.com/apikey) |
-| `NTFY_TOPIC` | 7 am morning brief and breaking-news alerts through the free ntfy app |
-| `YOUTUBE_API_KEY` | Trending YouTube videos in India |
-
-Ask Drishti (the in-app AI) uses a Gemini key you paste in the app's Settings; it stays on your phone.
-
-Drishti is for information and education, not financial advice.
+Live: https://mehulozaconnect.github.io/drishti/

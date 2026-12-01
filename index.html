@@ -1,22 +1,20 @@
 <!doctype html>
-<html lang="en" data-theme="paper" data-mode="light" data-accent="saffron">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Drishti — your morning, briefed</title>
-<meta name="description" content="Personal news from trusted sources, Quick 60 summaries, markets, gold, investing tools and an AI assistant.">
-<meta name="theme-color" content="#F4EFE4">
+<title>Drishti — your newspaper</title>
+<meta name="description" content="Upload today's newspaper and read it section by section, with the paper's own photos.">
+<meta name="theme-color" content="#F7F4EC">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preload" href="fonts/carlito-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/carlito-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/app.css?v=28">
-<script>try{var s=JSON.parse(localStorage.getItem('drishti.settings')||'{}'),d=document.documentElement,t=(s.v||0)<4?'paper':(s.theme||'paper');d.dataset.theme=t;d.dataset.mode=(t==='dark'||t==='midnight')?'dark':'light';d.dataset.accent=s.accent||'saffron'}catch(e){}</script>
+<link rel="stylesheet" href="css/paper.css?v=30">
 </head>
 <body>
-<div class="app"><main id="view"></main></div>
-<div id="navwrap"></div>
-<script type="module" src="js/app.js?v=28"></script>
+<div id="app"></div>
+<script type="module" src="js/main.js?v=30"></script>
 </body>
 </html>

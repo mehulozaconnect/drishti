@@ -26,7 +26,7 @@ export async function loadPapers() {
     const cut = Date.now() - 8 * 864e5;
     for (const p of all.filter((p) => p.at < cut)) await removePaper(p.id, p);
     PAPERS.list = all.filter((p) => p.at >= cut).sort((a, b) => b.at - a.at);
-    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 3) { const keep = {}; for (const x of p.stories) if (x.w) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp }); } p.v = 3; savePaper(p); }
+    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 4) { const keep = {}; for (const x of p.stories) if (x.w) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp }); } p.v = 4; savePaper(p); }
     for (const p of PAPERS.list) if (p.status === 'reading' || p.status === 'loading') { p.status = p.pages && p.readPages.length >= p.pages ? 'ready' : 'paused'; p.error = p.status === 'paused' ? 'Reading stopped when the app was closed.' : ''; }
   } catch (e) { console.warn('papers', e); }
   return PAPERS.list;
@@ -57,7 +57,7 @@ async function pdfPages(file, onPage) {
   for (let i = 1; i <= n; i++) {
     const page = await doc.getPage(i);
     const v = page.getViewport({ scale: 1 });
-    const vp = page.getViewport({ scale: Math.min(3, 1600 / v.width) });
+    const vp = page.getViewport({ scale: Math.min(3, 2000 / v.width) });
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
@@ -73,8 +73,30 @@ async function pdfPages(file, onPage) {
         tl.push([Math.round(x * 10) / 10, Math.round((yb - size * 0.85) * 10) / 10, Math.round((t.width || 0) * 10) / 10, Math.round(size * 10) / 10, t.str]);
       }
     } catch {}
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.72));
-    await onPage(blob, i - 1, n, tl, [v.width, v.height]);
+    // where the photos sit on the page (from the PDF's drawing instructions), so each story can show its own picture
+    let imgs = [];
+    try {
+      const ops = await page.getOperatorList(); const O = pdfjs.OPS;
+      let m = [1, 0, 0, 1, 0, 0]; const st = [];
+      const mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+      const PAINT = new Set([O.paintImageXObject, O.paintJpegXObject, O.paintInlineImageXObject, O.paintImageXObjectRepeat].filter((x) => x != null));
+      for (let k = 0; k < ops.fnArray.length; k++) {
+        const fn = ops.fnArray[k], a = ops.argsArray[k];
+        if (fn === O.save) st.push(m); else if (fn === O.restore) m = st.pop() || m;
+        else if (fn === O.transform) m = mul(m, a);
+        else if (fn === O.paintFormXObjectBegin) { st.push(m); if (Array.isArray(a?.[0]) && a[0].length === 6) m = mul(m, a[0]); }
+        else if (fn === O.paintFormXObjectEnd) m = st.pop() || m;
+        else if (PAINT.has(fn)) {
+          const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => v.convertToViewportPoint(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
+          const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+          const b = [Math.min(...ys) / v.height, Math.min(...xs) / v.width, Math.max(...ys) / v.height, Math.max(...xs) / v.width].map((q) => Math.round(Math.max(0, Math.min(1, q)) * 1000));
+          const area = (b[2] - b[0]) * (b[3] - b[1]) / 1e6;
+          if (area > 0.006 && area < 0.5 && b[2] - b[0] > 40 && b[3] - b[1] > 40) imgs.push(b);
+        }
+      }
+    } catch (e) { console.warn('images', e); }
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+    await onPage(blob, i - 1, n, tl, [v.width, v.height], imgs);
     page.cleanup();
   }
 }
@@ -115,7 +137,7 @@ async function gemini(key, parts, json, maxOut, lite) {
 }
 // Step 1 (fast): find the stories on a page. No full text here, so each page takes seconds.
 const FIND = `You are looking at one page of an Indian newspaper. Find every news story, column and article on it. Skip advertisements, classifieds, obituaries, mastheads, page indexes, weather boxes, puzzles and horoscopes.
-Return only JSON: {"paper":"newspaper name if printed on this page, else empty","label":"what this page is in 1-2 words, e.g. Front page, Mumbai, Nation, World, Business, Sports, Entertainment, Editorial","stories":[{"h":"headline as printed","k":"topic in 1-2 words","s":"what happened, in two short simple sentences","w":"why it matters to a reader in Mumbai, one short sentence","place":"Mumbai|India|World|Business|Sports|Entertainment|Other","imp":1-5 (5 = lead story of the page, 1 = small brief),"box":[ymin,xmin,ymax,xmax] (the whole story incl. headline and text, each 0-1000)}]}
+Return only JSON: {"paper":"newspaper name if printed on this page, else empty","label":"what this page is in 1-2 words, e.g. Front page, Mumbai, Nation, World, Business, Sports, Entertainment, Editorial","stories":[{"h":"headline as printed","k":"topic in 1-2 words","s":"what happened, in two short simple sentences","w":"why it matters to a reader in Mumbai, one short sentence","place":"Mumbai|India|World|Business|Sports|Entertainment|Other","imp":1-5 (5 = lead story of the page, 1 = small brief),"box":[ymin,xmin,ymax,xmax] (the whole story incl. headline and text, each 0-1000),"pic":[ymin,xmin,ymax,xmax] of the story's main photo if it has one (not ads or logos), else null}]}
 Use only what is printed. Do not invent anything.`;
 async function findStories(key, blob) {
   return gemini(key, [{ inline_data: { mime_type: 'image/jpeg', data: await toB64(blob) } }, { text: FIND }], true, 6000);
@@ -140,7 +162,24 @@ export async function ensureBody(p, x, key, force) {
 
 function addStories(p, i, list) {
   p.stories = p.stories.filter((x) => x.pg !== i);
-  list.forEach((x, k) => p.stories.push({ id: `${p.id}-${i}-${k}`, pg: i, h: x.h, k: x.k || '', b: x.b || '', s: x.s || '', w: x.w || '', place: x.place || 'Other', imp: x.imp || 2, box: x.box || null }));
+  list.forEach((x, k) => p.stories.push({ id: `${p.id}-${i}-${k}`, pg: i, h: x.h, k: x.k || '', b: x.b || '', s: x.s || '', w: x.w || '', place: x.place || 'Other', imp: x.imp || 2, box: x.box || null, pics: x.pics || [] }));
+}
+// which story a photo belongs to: the one whose columns cover it, sitting inside it or just above/below it
+function photoOwner(im, stories) {
+  const [y0, x0, y1, x1] = im; const w = x1 - x0, h = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  let best = null, bestScore = 0;
+  for (const st of stories) {
+    if (!st.box) continue; const [b0, a0, b1, a1] = st.box;
+    const ov = Math.max(0, Math.min(x1, a1) - Math.max(x0, a0)) / w; if (ov < 0.6) continue;
+    let sc = 0;
+    if (cy >= b0 && cy <= b1) sc = 3; // inside the story
+    else if (y1 <= b0 + 10 && b0 - y1 < 60) sc = 2.5; // photo right above the headline
+    else if (y0 >= b1 - 10 && y0 - b1 < 25) sc = 1.5; // just below the story
+    else continue;
+    sc += ov + (st.imp || 2) * 0.1;
+    if (sc > bestScore) { bestScore = sc; best = st; }
+  }
+  return best;
 }
 // PDF page with real text: split on the phone, instantly
 function parseLocal(p, i) {
@@ -148,7 +187,9 @@ function parseLocal(p, i) {
   const sec = pageSection(p.tl[i], H);
   if (sec && !p.labels[i]) p.labels[i] = sec;
   const found = parsePage(p.tl[i], W, H);
-  addStories(p, i, found.map((x) => ({ ...x, s: firstSentences(x.b), place: sec === 'Opinion' ? 'Opinion' : MUMBAI_RE.test(x.h + ' ' + x.b.slice(0, 300)) ? 'Mumbai' : sec || guessPlace(x.h, x.b) })));
+  const list = found.map((x) => ({ ...x, s: firstSentences(x.b), place: sec === 'Opinion' ? 'Opinion' : MUMBAI_RE.test(x.h + ' ' + x.b.slice(0, 300)) ? 'Mumbai' : sec || guessPlace(x.h, x.b), pics: [] }));
+  for (const im of p.imgs?.[i] || []) { const st = photoOwner(im, list); if (st && st.pics.length < 2) st.pics.push(im); }
+  addStories(p, i, list);
   if (!p.readPages.includes(i)) p.readPages.push(i);
 }
 // AI touch: simple summary, why it matters, topic and importance (text only, small and fast)
@@ -172,7 +213,7 @@ async function readVision(p, key, i) {
   const res = await findStories(key, blob);
   if (i === 0 && res.paper && res.paper.length < 60) p.name = res.paper.trim();
   p.labels[i] = (res.label || '').slice(0, 30);
-  addStories(p, i, (res.stories || []).filter((x) => x.h).map((x) => ({ h: String(x.h).trim(), k: String(x.k || ''), s: String(x.s || ''), w: String(x.w || ''), place: x.place || 'Other', imp: Math.max(1, Math.min(5, Number(x.imp) || 2)), box: clampBox(x.box) })));
+  addStories(p, i, (res.stories || []).filter((x) => x.h).map((x) => ({ h: String(x.h).trim(), k: String(x.k || ''), s: String(x.s || ''), w: String(x.w || ''), place: x.place || 'Other', imp: Math.max(1, Math.min(5, Number(x.imp) || 2)), box: clampBox(x.box), pics: clampBox(x.pic) ? [clampBox(x.pic)] : [] })));
   if (!p.readPages.includes(i)) p.readPages.push(i);
   p.enriched.push(i);
 }
@@ -211,10 +252,10 @@ async function run(p, key, onUpdate, feeder) {
 export async function addPaper(files, key, onUpdate) {
   const isPdf = files.length === 1 && /pdf/i.test(files[0].type || files[0].name);
   const id = 'p' + Date.now();
-  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], text: [], enriched: [], v: 3, status: 'loading', error: '' };
+  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 4, status: 'loading', error: '' };
   PAPERS.list.unshift(p); onUpdate();
   const feeder = async (push) => {
-    if (isPdf) await pdfPages(files[0], async (blob, i, n, tl, dims) => { await tx('pages', 'readwrite', (s) => s.put(blob, id + ':' + i)); p.tl[i] = tl; p.dims[i] = dims; p.text[i] = looksReadable(tl); p.pages = i + 1; p.total = n; push(i); });
+    if (isPdf) await pdfPages(files[0], async (blob, i, n, tl, dims, imgs) => { await tx('pages', 'readwrite', (s) => s.put(blob, id + ':' + i)); p.tl[i] = tl; p.dims[i] = dims; p.imgs[i] = imgs; p.text[i] = looksReadable(tl); p.pages = i + 1; p.total = n; push(i); });
     else for (const [i, f] of [...files].entries()) { const b = await photoBlob(f); await tx('pages', 'readwrite', (s) => s.put(b, id + ':' + i)); p.pages = i + 1; p.total = files.length; push(i); }
   };
   await run(p, key, onUpdate, feeder);
@@ -237,3 +278,6 @@ HEADLINE: ${x.h}
 STORY: ${x.b.slice(0, 7000)}` }], false, 1500, true);
   x.ex = t.trim(); await savePaper(p); return x.ex;
 }
+
+export const savePaperPublic = (p) => savePaper(p);
+export async function pageDims(p, i) { if (p.dims?.[i]) return p.dims[i]; const b = await tx('pages', 'readonly', (s) => s.get(p.id + ':' + i)); if (!b) return [1000, 1400]; const bm = await createImageBitmap(b); p.dims = p.dims || []; p.dims[i] = [bm.width, bm.height]; return p.dims[i]; }
