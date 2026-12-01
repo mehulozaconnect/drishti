@@ -26,7 +26,7 @@ export async function loadPapers() {
     const cut = Date.now() - 8 * 864e5;
     for (const p of all.filter((p) => p.at < cut)) await removePaper(p.id, p);
     PAPERS.list = all.filter((p) => p.at >= cut).sort((a, b) => b.at - a.at);
-    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 5) { const keep = {}; for (const x of p.stories) if (x.w) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp }); } p.v = 5; savePaper(p); }
+    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 6) { const keep = {}; const readH = new Set(p.stories.filter((x) => (p.readIds || []).includes(x.id)).map((x) => x.h)); for (const x of p.stories) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) { if (k.w) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp, place: k.place }); if (k.pol) x.pol = k.pol; if (k.ex) x.ex = k.ex; } if (readH.has(x.h)) p.readIds.push(x.id); } p.v = 6; savePaper(p); }
     for (const p of PAPERS.list) if (p.status === 'reading' || p.status === 'loading') { p.status = p.pages && p.readPages.length >= p.pages ? 'ready' : 'paused'; p.error = p.status === 'paused' ? 'Reading stopped when the app was closed.' : ''; }
   } catch (e) { console.warn('papers', e); }
   return PAPERS.list;
@@ -166,17 +166,17 @@ function addStories(p, i, list) {
 }
 // which story a photo belongs to: the one whose columns cover it, sitting inside it or just above/below it
 function photoOwner(im, stories) {
-  const [y0, x0, y1, x1] = im; const w = x1 - x0, h = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const [y0, x0, y1, x1] = im; const w = x1 - x0, h = y1 - y0, area = w * h;
   let best = null, bestScore = 0;
   for (const st of stories) {
-    if (!st.box) continue; const [b0, a0, b1, a1] = st.box;
-    const ov = Math.max(0, Math.min(x1, a1) - Math.max(x0, a0)) / w; if (ov < 0.6) continue;
+    if (!st.box) continue; const [b0, a0, b1, a1] = st.box; const bw = a1 - a0, barea = bw * (b1 - b0);
+    if (area > barea * 1.6 || w > bw * 1.25) continue; // a picture bigger than the story belongs to something else (often a whole feature)
+    const ix = Math.max(0, Math.min(x1, a1) - Math.max(x0, a0)), iy = Math.max(0, Math.min(y1, b1) - Math.max(y0, b0));
     let sc = 0;
-    if (cy >= b0 && cy <= b1) sc = 3; // inside the story
-    else if (y1 <= b0 + 10 && b0 - y1 < 60) sc = 2.5; // photo right above the headline
-    else if (y0 >= b1 - 10 && y0 - b1 < 25) sc = 1.5; // just below the story
+    if ((ix * iy) / area >= 0.6) sc = 3; // the photo sits inside the story
+    else if (ix / w >= 0.85 && y1 <= b0 + 15 && b0 - y1 < 30) sc = 2; // directly above the headline, same columns
     else continue;
-    sc += ov + (st.imp || 2) * 0.1;
+    sc += (st.imp || 2) * 0.1;
     if (sc > bestScore) { bestScore = sc; best = st; }
   }
   return best;
@@ -252,7 +252,7 @@ async function run(p, key, onUpdate, feeder) {
 export async function addPaper(files, key, onUpdate) {
   const isPdf = files.length === 1 && /pdf/i.test(files[0].type || files[0].name);
   const id = 'p' + Date.now();
-  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 5, status: 'loading', error: '' };
+  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 6, status: 'loading', error: '' };
   PAPERS.list.unshift(p); onUpdate();
   const feeder = async (push) => {
     if (isPdf) await pdfPages(files[0], async (blob, i, n, tl, dims, imgs) => { await tx('pages', 'readwrite', (s) => s.put(blob, id + ':' + i)); p.tl[i] = tl; p.dims[i] = dims; p.imgs[i] = imgs; p.text[i] = looksReadable(tl); p.pages = i + 1; p.total = n; push(i); });
