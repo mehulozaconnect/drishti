@@ -26,7 +26,7 @@ export async function loadPapers() {
     const cut = Date.now() - 8 * 864e5;
     for (const p of all.filter((p) => p.at < cut)) await removePaper(p.id, p);
     PAPERS.list = all.filter((p) => p.at >= cut).sort((a, b) => b.at - a.at);
-    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 6) { const keep = {}; const readH = new Set(p.stories.filter((x) => (p.readIds || []).includes(x.id)).map((x) => x.h)); for (const x of p.stories) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) { if (k.w) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp, place: k.place }); if (k.pol) x.pol = k.pol; if (k.ex) x.ex = k.ex; } if (readH.has(x.h)) p.readIds.push(x.id); } p.v = 6; savePaper(p); }
+    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 9) { const keep = {}; const readH = new Set(p.stories.filter((x) => (p.readIds || []).includes(x.id)).map((x) => x.h)); for (const x of p.stories) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) { if (k.w) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp, place: k.place }); if (k.pol) x.pol = k.pol; if (k.ex) x.ex = k.ex; } if (readH.has(x.h)) p.readIds.push(x.id); } p.v = 9; savePaper(p); }
     for (const p of PAPERS.list) if (p.status === 'reading' || p.status === 'loading') { p.status = p.pages && p.readPages.length >= p.pages ? 'ready' : 'paused'; p.error = p.status === 'paused' ? 'Reading stopped when the app was closed.' : ''; }
   } catch (e) { console.warn('papers', e); }
   return PAPERS.list;
@@ -173,7 +173,7 @@ function photoOwner(im, stories) {
     if (area > barea * 1.6 || w > bw * 1.25) continue; // a picture bigger than the story belongs to something else (often a whole feature)
     const ix = Math.max(0, Math.min(x1, a1) - Math.max(x0, a0)), iy = Math.max(0, Math.min(y1, b1) - Math.max(y0, b0));
     let sc = 0;
-    if ((ix * iy) / area >= 0.6) sc = 3; // the photo sits inside the story
+    if ((ix * iy) / area >= 0.6 && (y0 + y1) / 2 <= b0 + (b1 - b0) * 0.62) sc = 3; // the photo sits inside the story, in its upper part (ads sit at the bottom)
     else if (ix / w >= 0.85 && y1 <= b0 + 15 && b0 - y1 < 30) sc = 2; // directly above the headline, same columns
     else continue;
     sc += (st.imp || 2) * 0.1;
@@ -186,8 +186,14 @@ function parseLocal(p, i) {
   const [W, H] = p.dims[i];
   const sec = pageSection(p.tl[i], H);
   if (sec && !p.labels[i]) p.labels[i] = sec;
-  const found = parsePage(p.tl[i], W, H);
-  const list = found.map((x) => ({ ...x, s: firstSentences(x.b), place: sec === 'Opinion' ? 'Opinion' : MUMBAI_RE.test(x.h + ' ' + x.b.slice(0, 300)) ? 'Mumbai' : sec || guessPlace(x.h, x.b), pics: [] }));
+  // a page without its own label continues the section before it (papers run sections page after page)
+  let secUse = sec; if (!secUse) { for (let k = i - 1; k >= 0 && k >= i - 3; k--) if (p.secLabels?.[k]) { secUse = p.secLabels[k]; break; } }
+  // an unlabelled page that is mostly money news is the business page
+  const BIZ = /\b(sensex|nifty|stake|shares?|stocks?|ipo|investors?|crore|cr|economy|gdp|iip|inflation|rbi|sebi|board|acquire|acquisition|merger|revenue|profits?|quarter|q[1-4]|trade talks|refinery|markets?|company|firm|ceo|valuation|funding|startup|tariffs?|exports?)\b/gi;
+  const found0 = parsePage(p.tl[i], W, H); const found = found0;
+  if (!sec && found0.length >= 3 && found0.filter((x) => ((x.h + ' ' + x.b.slice(0, 500)).match(BIZ) || []).length >= 3).length >= found0.length * 0.5) secUse = 'Business';
+  p.secLabels = p.secLabels || []; p.secLabels[i] = sec;
+  const list = found.map((x) => ({ ...x, s: firstSentences(x.b), place: sec ? sec : secUse === 'Business' ? 'Business' : MUMBAI_RE.test(x.h + ' ' + x.b.slice(0, 300)) ? 'Mumbai' : secUse && secUse !== 'Mumbai' ? secUse : guessPlace(x.h, x.b), pics: [] }));
   for (const im of p.imgs?.[i] || []) { const st = photoOwner(im, list); if (st && st.pics.length < 2) st.pics.push(im); }
   addStories(p, i, list);
   if (!p.readPages.includes(i)) p.readPages.push(i);
@@ -204,7 +210,7 @@ Use only facts in the text.
 
 ${JSON.stringify(list)}` }], true, 4000, true);
   if (res.label) p.labels[i] = String(res.label).slice(0, 30);
-  for (const r of res.stories || []) { const x = st[r.i]; if (!x) continue; if (r.s) x.s = String(r.s); if (r.w) x.w = String(r.w); if (r.k) x.k = String(r.k); if (r.place) x.place = r.place; if (r.imp) x.imp = Math.max(1, Math.min(5, Number(r.imp) || x.imp)); }
+  for (const r of res.stories || []) { const x = st[r.i]; if (!x) continue; if (r.s) x.s = String(r.s); if (r.w) x.w = String(r.w); if (r.k) x.k = String(r.k); if (r.place && !p.secLabels?.[i]) x.place = r.place; if (r.imp) x.imp = Math.max(1, Math.min(5, Number(r.imp) || x.imp)); }
   p.enriched.push(i);
 }
 // photo, or a PDF without usable text: Gemini finds the stories in the picture
@@ -252,7 +258,7 @@ async function run(p, key, onUpdate, feeder) {
 export async function addPaper(files, key, onUpdate) {
   const isPdf = files.length === 1 && /pdf/i.test(files[0].type || files[0].name);
   const id = 'p' + Date.now();
-  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 6, status: 'loading', error: '' };
+  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 9, status: 'loading', error: '' };
   PAPERS.list.unshift(p); onUpdate();
   const feeder = async (push) => {
     if (isPdf) await pdfPages(files[0], async (blob, i, n, tl, dims, imgs) => { await tx('pages', 'readwrite', (s) => s.put(blob, id + ':' + i)); p.tl[i] = tl; p.dims[i] = dims; p.imgs[i] = imgs; p.text[i] = looksReadable(tl); p.pages = i + 1; p.total = n; push(i); });
