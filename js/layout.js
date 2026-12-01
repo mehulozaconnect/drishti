@@ -86,6 +86,14 @@ export function parsePage(rawItems, W, H) {
     const mails = st.items.filter((t) => EMAIL.test(t[4]));
     let its = st.items.filter((t) => !EMAIL.test(t[4]) && !/^\s*for more,|^\s*\(?p\s?\d+\)?\s*$/i.test(t[4]) && !mails.some((m) => Math.abs(m[0] - t[0]) < B * 3 && m[1] - t[1] > 0 && m[1] - t[1] < m[3] * 2.6 && t[4].length < 32));
     if (!its.length) continue;
+    // keep only the story's own body text: same type size (drops captions, photo credits, pull-quotes), no page furniture
+    const drops = its.filter(isDrop);
+    const sz = {}; for (const t of its) if (!isDrop(t)) { const k = Math.round(t[3] * 4) / 4; sz[k] = (sz[k] || 0) + t[4].length; }
+    const bs = Number(Object.entries(sz).sort((a, b) => b[1] - a[1])[0]?.[0] || B);
+    its = its.filter((t) => !isDrop(t) && Math.abs(t[3] - bs) <= bs * 0.12 && !/^\s*(continued on|contd\.? on|cont'?d on|see page|turn to|pics?\s*:|photos?\s*:|photo\s*credit|courtesy\s*:)/i.test(t[4]) && !/^\s*(pics?|photos?)\s*:/i.test(t[4]));
+    // a drop cap belongs to the first line just to its right
+    for (const d of drops) { const L = its.filter((t) => t[0] > d[0] && t[0] - (d[0] + d[2]) < d[3] && t[1] >= d[1] - d[3] * 0.3 && t[1] < d[1] + d[3]).sort((a, b) => a[1] - b[1])[0]; if (L) L[4] = d[4].trim() + L[4].replace(/^\s+/, ''); }
+    if (!its.length) continue;
     const lineW = median(its.filter((t) => t[2] > B * 6).map((t) => t[2])) || B * 15;
     its.sort((a, b) => a[0] - b[0]);
     const cols = [];
@@ -99,12 +107,12 @@ export function parsePage(rawItems, W, H) {
         if (prev) {
           const gap = t[1] - prev[1];
           if (prev.drop) text += '';
-          else if (gap > prev[3] * 2.2 && prev.col === c) text += '\n\n';
+          else if (prev.col === c && (gap > prev[3] * 1.9 || (t[0] - c.x > prev[3] * 0.8 && t[0] - c.x < prev[3] * 4 && /[.!?"”’]$/.test(text.trim())))) text += '\n\n';
           else if (/-$/.test(text) && /^[a-z]/.test(s)) text = text.slice(0, -1);
           else if (!/\s$/.test(text)) text += ' ';
         }
         text += s;
-        prev = t; prev.col = c; prev.drop = isDrop(t);
+        prev = t; prev.col = c; prev.drop = false;
       }
     }
     text = text.replace(/^(?:[A-Z][\w.’'-]+\s){1,3}(?=(?:[A-Z][a-z]+\s?){1,2}:\s)/, '');

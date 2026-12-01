@@ -1,6 +1,6 @@
 // Drishti — your newspaper, read section by section.
 // Upload today's e-paper (PDF) or photos of the pages; every story is laid out by section with the paper's own photos.
-import { PAPERS, today, loadPapers, removePaper, pageUrl, getPaper, markPaperRead, addPaper, resumePaper, isBusy, ensureBody, explainStory } from './paper.js';
+import { PAPERS, today, loadPapers, removePaper, pageUrl, getPaper, markPaperRead, addPaper, resumePaper, isBusy, ensureBody, explainStory, polishStory } from './paper.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -51,6 +51,16 @@ async function hydrate() {
   for (const im of document.querySelectorAll('img[data-pimg]')) { if (im.src) continue; const [id, i] = im.dataset.pimg.split(':'); const u = await pageUrl(id, Number(i)); if (u) im.src = u; }
 }
 
+// ---------- highlights ----------
+const AUTO_HL = /(₹\s?[\d,.]+(?:\s?(?:crore|cr|lakh|bn|billion|million|mn))?|\bRs\.?\s?[\d,.]+(?:\s?(?:crore|cr|lakh))?|\b\d+(?:\.\d+)?\s?(?:%|per cent|percent)|\b\d[\d,.]*\s(?:crore|lakh|km|kg|tonnes|people|persons|deaths|dead|injured|years|days|hours|months|students|passengers|flats|seats)\b)/gi;
+function hl(text, phrases) {
+  let h = esc(text);
+  const list = (phrases || []).filter((ph) => text.includes(ph)).sort((a, b) => b.length - a.length);
+  if (list.length) { for (const ph of list) { const e = esc(ph); h = h.split(e).join(`\u0001${e}\u0002`); } return h.replace(/\u0001/g, '<mark>').replace(/\u0002/g, '</mark>'); }
+  return h.replace(AUTO_HL, '<mark>$1</mark>');
+}
+const readPct = (p) => { const n = p.stories.length; const r = (p.readIds || []).filter((id) => p.stories.some((x) => x.id === id)).length; return { n, r, pct: n ? Math.round(r * 100 / n) : 0 }; };
+
 // ---------- screens ----------
 const topbar = (left = '') => `<header class="top"><div class="tl">${left || '<a href="#/" class="brand">Drishti</a>'}</div><div class="tr"><a href="#/papers" aria-label="Upload or change paper">${ic('papers', 22)}</a><a href="#/settings" aria-label="Settings">${ic('set', 21)}</a></div></header>`;
 const back = (href, label) => `<a href="${href}" class="bk">${ic('back', 20)}<span>${esc(label)}</span></a>`;
@@ -82,9 +92,9 @@ function viewHome() {
 function viewPaper(pid, sec) {
   const p = getPaper(pid); if (!p) return viewHome();
   sec = sec ? decodeURIComponent(sec) : 'front';
-  const counts = {}; for (const x of p.stories) { const k = secOf(p, x); counts[k] = (counts[k] || 0) + 1; }
+  const counts = {}, rc = {}; for (const x of p.stories) { const k = secOf(p, x); counts[k] = (counts[k] || 0) + 1; if ((p.readIds || []).includes(x.id)) rc[k] = (rc[k] || 0) + 1; }
   if (!counts[sec] && sec !== 'front') sec = 'front';
-  const tabs = SECS.filter(([k]) => counts[k] || k === 'front').map(([k, l]) => `<a href="#/p/${p.id}/${k}" class="${k === sec ? 'on' : ''}">${l}${k !== 'front' ? `<em>${counts[k]}</em>` : ''}</a>`).join('');
+  const tabs = SECS.filter(([k]) => counts[k] || k === 'front').map(([k, l]) => `<a href="#/p/${p.id}/${k}" class="${k === sec ? 'on' : ''}">${l}<em>${rc[k] || 0}/${counts[k] || 0}</em></a>`).join('');
   setTimeout(() => $('#tabs .on')?.scrollIntoView({ inline: 'center', block: 'nearest' }), 0);
   const list = ordered(p, sec); const read = p.readIds || [];
   const rd = (x) => read.includes(x.id) ? ' rd' : '';
@@ -102,6 +112,7 @@ function viewPaper(pid, sec) {
     ${briefs.length ? `<div class="briefs"><div class="bh">In brief</div>${briefs.map((x) => `<a class="brief${rd(x)}" href="#/s/${x.id}"><h4>${esc(x.h)}</h4><p>${esc(excerpt(x, 26))}</p></a>`).join('')}</div>` : ''}`;
   return `${topbar()}<main class="wrap">
   <div class="mast"><div class="mname">${esc(p.name)}</div><div class="mdate">${fmtDay(p)} · ${p.total || p.pages} pages · ${p.stories.length} stories</div></div>
+  ${(() => { const q = readPct(p); return q.n ? `<div class="prog"><div class="pr-t"><b>${q.pct}% read</b><span>${q.r} of ${q.n} stories${q.pct >= 100 ? ' · all done ✓' : ''}</span></div><div class="bar"><i style="width:${q.pct}%"></i></div></div>` : ''; })()}
   ${statusLine(p)}
   <nav class="tabs" id="tabs">${tabs}</nav>
   <section class="paper">${body}</section>
@@ -115,21 +126,34 @@ function viewStory(sid) {
   markPaperRead(p, sid);
   const sec = secOf(p, x); const secName = SECS.find(([k]) => k === sec)[1];
   const list = ordered(p, sec); const k = list.indexOf(x); const nx = list[k + 1], pv = list[k - 1];
-  const paras = (x.b || '').split(/\n{2,}/).map((t) => t.trim()).filter(Boolean);
+  const paras = x.pol ? x.pol.paras : (x.b || '').split(/\n{2,}/).map((t) => t.trim()).filter(Boolean);
   const broken = !x.b || wordsOf(x.b) < 90;
-  if (broken && S.set.key && !x.fixed) setTimeout(async () => { const box = $('#body'); try { await ensureBody(p, x, S.set.key, true); x.fixed = 1; if (box && $('#body') === box) box.innerHTML = x.b.split(/\n{2,}/).filter(Boolean).map((t) => `<p>${esc(t)}</p>`).join(''); } catch { x.fixed = 1; } }, 0);
+  const key = S.set.key;
+  // tidy the text (and pick highlights) with AI; first refill the text from the page picture if the PDF gave too little
+  if (key && !x.pol) setTimeout(async () => {
+    try {
+      if (broken && !x.fixed) { await ensureBody(p, x, key, true); x.fixed = 1; x.pol = null; }
+      await polishStory(p, x, key);
+      if ($('#body')?.dataset.sid === x.id) { $('#body').innerHTML = bodyHtml(x.pol.paras, x.pol.hl); $('#pts').innerHTML = ptsHtml(x.pol.pts); $('#tidy')?.remove(); }
+    } catch { $('#tidy')?.remove(); }
+    if (nx && !nx.pol) polishStory(p, nx, key).catch(() => {});
+  }, 0);
   return `${topbar(back(`#/p/${p.id}/${sec}`, secName))}<main class="wrap story">
   <div class="kick">${esc(secName)} · Page ${x.pg + 1}${x.k ? ' · ' + esc(x.k) : ''}</div>
   <h1>${esc(x.h)}</h1>
   <div class="byline">${esc(p.name)} · ${new Date(p.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
   ${pic(p, x, 0, 'lg')}
-  <div class="body dc" id="body">${paras.length ? paras.map((t) => `<p>${esc(t)}</p>`).join('') : `<p class="muted">${S.set.key ? 'Getting the text from the page…' : 'This story’s text could not be read from the PDF. Open the original page below.'}</p>`}</div>
+  <div id="pts">${x.pol ? ptsHtml(x.pol.pts) : ''}</div>
+  ${key && !x.pol ? '<p class="tidy" id="tidy">Tidying the text and marking the key facts…</p>' : ''}
+  <div class="body dc" id="body" data-sid="${x.id}">${paras.length ? bodyHtml(paras, x.pol?.hl) : `<p class="muted">${key ? 'Getting the text from the page…' : 'This story’s text could not be read from the PDF. Open the original page below.'}</p>`}</div>
   ${pic(p, x, 1, 'lg')}
   <div class="tools">${S.set.key ? `<button class="chip" data-act="explain" data-id="${x.id}">${ic('spark', 16)} Explain it simply</button>` : ''}<button class="chip" data-act="share" data-id="${x.id}">${ic('share', 16)} Share</button><a class="chip" href="#/pg/${p.id}/${x.pg}">${ic('page', 16)} Original page</a></div>
   <div id="ex">${x.ex ? exHtml(x.ex) : ''}</div>
   <nav class="nextprev">${pv ? `<a href="#/s/${pv.id}" class="np"><span>Previous</span><b>${esc(pv.h)}</b></a>` : '<span></span>'}${nx ? `<a href="#/s/${nx.id}" class="np r"><span>Next in ${esc(secName)}</span><b>${esc(nx.h)}</b></a>` : `<a href="#/p/${p.id}/${sec}" class="np r"><span>Done</span><b>Back to ${esc(secName)}</b></a>`}</nav>
   </main>`;
 }
+const bodyHtml = (paras, phrases) => paras.map((t) => `<p>${hl(t, phrases)}</p>`).join('');
+const ptsHtml = (pts) => pts?.length ? `<div class="keypts"><div class="bh">Key points</div><ul>${pts.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '';
 const exHtml = (t) => `<div class="explain"><div class="bh">Explained simply</div>${t.split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => /^(what happened|the background|background|why it matters( to you)?|what happens next)\s*:?$/i.test(l.replace(/[*#]/g, '')) ? `<h5>${esc(l.replace(/[*#:]/g, ''))}</h5>` : `<p>${esc(l.replace(/^[-*•]\s*/, ''))}</p>`).join('')}</div>`;
 
 function viewPage(pid, i) {
@@ -144,7 +168,7 @@ function viewPage(pid, i) {
 }
 
 function viewPapers() {
-  const list = PAPERS.list.map((p) => `<div class="pp"><a href="#/p/${p.id}/front" class="pth"><img data-pimg="${p.id}:${frontPage(p)}" alt=""></a><a href="#/p/${p.id}/front" class="pinfo"><b>${esc(p.name)}</b><span>${p.day === today() ? 'Today' : new Date(p.at).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · ${p.stories.length} stories</span>${statusLine(p)}</a><button data-act="del" data-id="${p.id}" aria-label="Delete">${ic('x', 18)}</button></div>`).join('');
+  const list = PAPERS.list.map((p) => `<div class="pp"><a href="#/p/${p.id}/front" class="pth"><img data-pimg="${p.id}:${frontPage(p)}" alt=""></a><a href="#/p/${p.id}/front" class="pinfo"><b>${esc(p.name)}</b><span>${p.day === today() ? 'Today' : new Date(p.at).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · ${p.stories.length} stories · ${readPct(p).pct}% read</span>${statusLine(p)}</a><button data-act="del" data-id="${p.id}" aria-label="Delete">${ic('x', 18)}</button></div>`).join('');
   return `${topbar(back('#/', 'Back'))}<main class="wrap">${uploadCard(false)}${list ? `<div class="bh mt">Your papers</div>${list}<p class="hint">Papers stay on this phone for 7 days.</p>` : ''}</main>`;
 }
 

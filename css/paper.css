@@ -103,3 +103,15 @@ input{font:inherit}
 .sizes button.on{border-color:var(--ink);background:var(--ink);color:var(--bg)}
 .toast{position:fixed;left:50%;bottom:calc(24px + var(--safe-b));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 18px;font-size:15px;font-weight:600;z-index:50;max-width:90vw;text-align:center}
 @media (min-width:640px){.lead h2{font-size:calc(34px * var(--fs))}.mname{font-size:calc(44px * var(--fs))}}
+/* reading progress */
+.prog{margin:12px 0 2px}
+.pr-t{display:flex;justify-content:space-between;align-items:baseline;font-size:14.5px}
+.pr-t b{font-size:16px;color:var(--red)} .pr-t span{color:var(--muted)}
+.prog .bar{height:6px;border-radius:3px;background:var(--line)} .prog .bar i{height:6px;border-radius:3px;background:var(--red)}
+/* highlights + key points */
+mark{background:#FFE8A3;color:inherit;padding:0 2px;border-radius:2px;font-weight:700}
+.keypts{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--red);padding:4px 16px 10px;margin:0 0 16px}
+.keypts ul{margin:4px 0 0;padding-left:20px}
+.keypts li{font-size:calc(16.5px * var(--fs));line-height:1.45;margin:0 0 6px;font-weight:600}
+.tidy{font-size:13.5px;color:var(--muted);margin:0 0 10px}
+.body p{text-align:left;hyphens:auto}

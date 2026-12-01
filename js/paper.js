@@ -26,7 +26,7 @@ export async function loadPapers() {
     const cut = Date.now() - 8 * 864e5;
     for (const p of all.filter((p) => p.at < cut)) await removePaper(p.id, p);
     PAPERS.list = all.filter((p) => p.at >= cut).sort((a, b) => b.at - a.at);
-    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 4) { const keep = {}; for (const x of p.stories) if (x.w) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp }); } p.v = 4; savePaper(p); }
+    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 5) { const keep = {}; for (const x of p.stories) if (x.w) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp }); } p.v = 5; savePaper(p); }
     for (const p of PAPERS.list) if (p.status === 'reading' || p.status === 'loading') { p.status = p.pages && p.readPages.length >= p.pages ? 'ready' : 'paused'; p.error = p.status === 'paused' ? 'Reading stopped when the app was closed.' : ''; }
   } catch (e) { console.warn('papers', e); }
   return PAPERS.list;
@@ -252,7 +252,7 @@ async function run(p, key, onUpdate, feeder) {
 export async function addPaper(files, key, onUpdate) {
   const isPdf = files.length === 1 && /pdf/i.test(files[0].type || files[0].name);
   const id = 'p' + Date.now();
-  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 4, status: 'loading', error: '' };
+  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 5, status: 'loading', error: '' };
   PAPERS.list.unshift(p); onUpdate();
   const feeder = async (push) => {
     if (isPdf) await pdfPages(files[0], async (blob, i, n, tl, dims, imgs) => { await tx('pages', 'readwrite', (s) => s.put(blob, id + ':' + i)); p.tl[i] = tl; p.dims[i] = dims; p.imgs[i] = imgs; p.text[i] = looksReadable(tl); p.pages = i + 1; p.total = n; push(i); });
@@ -281,3 +281,21 @@ STORY: ${x.b.slice(0, 7000)}` }], false, 1500, true);
 
 export const savePaperPublic = (p) => savePaper(p);
 export async function pageDims(p, i) { if (p.dims?.[i]) return p.dims[i]; const b = await tx('pages', 'readonly', (s) => s.get(p.id + ':' + i)); if (!b) return [1000, 1400]; const bm = await createImageBitmap(b); p.dims = p.dims || []; p.dims[i] = [bm.width, bm.height]; return p.dims[i]; }
+
+// tidy one story for reading: proper paragraphs, stray bits removed, key facts to highlight, 3 key points
+export async function polishStory(p, x, key) {
+  if (x.pol) return x.pol;
+  const res = await gemini(key, [{ text: `Below is the text of one newspaper story, pulled out of an e-paper PDF. It may have broken line order, a misplaced first letter, photo captions, photo credits, "continued on" notes, pull-quotes or bits of OTHER stories mixed in.
+Clean it for reading WITHOUT rewriting: keep the reporter's own sentences and wording; only fix order, join broken lines, split into natural paragraphs (3-5 sentences each), and drop anything that is not part of the story titled "${x.h}".
+Also give:
+"hl": up to 8 short phrases copied exactly from the cleaned text that a reader must notice (key numbers, amounts, dates, names, decisions);
+"pts": 3 key takeaways, each under 16 words, in simple English.
+Return only JSON: {"paras":["..."],"hl":["..."],"pts":["..."]}
+
+TEXT:
+${(x.b || '').slice(0, 9000)}` }], true, 6000, true);
+  const paras = (res.paras || []).map((t) => String(t).trim()).filter(Boolean);
+  if (!paras.length) throw new Error('empty');
+  x.pol = { paras, hl: (res.hl || []).map(String).filter((h) => h.length > 1 && h.length < 80), pts: (res.pts || []).map(String).slice(0, 3) };
+  await savePaper(p); return x.pol;
+}
