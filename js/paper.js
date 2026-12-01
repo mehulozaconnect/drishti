@@ -26,7 +26,7 @@ export async function loadPapers() {
     const cut = Date.now() - 8 * 864e5;
     for (const p of all.filter((p) => p.at < cut)) await removePaper(p.id, p);
     PAPERS.list = all.filter((p) => p.at >= cut).sort((a, b) => b.at - a.at);
-    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 9) { const keep = {}; const readH = new Set(p.stories.filter((x) => (p.readIds || []).includes(x.id)).map((x) => x.h)); for (const x of p.stories) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) { if (k.w) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp, place: k.place }); if (k.pol) x.pol = k.pol; if (k.ex) x.ex = k.ex; } if (readH.has(x.h)) p.readIds.push(x.id); } p.v = 9; savePaper(p); }
+    for (const p of PAPERS.list) if (p.text?.some(Boolean) && (p.v || 1) < 10) { const keep = {}; const readH = new Set(p.stories.filter((x) => (p.readIds || []).includes(x.id)).map((x) => x.h)); for (const x of p.stories) keep[x.h] = x; p.readIds = []; for (let i = 0; i < p.pages; i++) if (p.text[i] && p.tl[i]) { p.labels[i] = ''; parseLocal(p, i); } for (const x of p.stories) { const k = keep[x.h]; if (k) { if (k.w) Object.assign(x, { s: k.s, w: k.w, k: k.k, imp: k.imp, place: k.place }); if (k.pol) x.pol = k.pol; if (k.ex) x.ex = k.ex; } if (readH.has(x.h)) p.readIds.push(x.id); } p.v = 10; savePaper(p); }
     for (const p of PAPERS.list) if (p.status === 'reading' || p.status === 'loading') { p.status = p.pages && p.readPages.length >= p.pages ? 'ready' : 'paused'; p.error = p.status === 'paused' ? 'Reading stopped when the app was closed.' : ''; }
   } catch (e) { console.warn('papers', e); }
   return PAPERS.list;
@@ -193,7 +193,7 @@ function parseLocal(p, i) {
   const found0 = parsePage(p.tl[i], W, H); const found = found0;
   if (!sec && found0.length >= 3 && found0.filter((x) => ((x.h + ' ' + x.b.slice(0, 500)).match(BIZ) || []).length >= 3).length >= found0.length * 0.5) secUse = 'Business';
   p.secLabels = p.secLabels || []; p.secLabels[i] = sec;
-  const list = found.map((x) => ({ ...x, s: firstSentences(x.b), place: sec ? sec : secUse === 'Business' ? 'Business' : MUMBAI_RE.test(x.h + ' ' + x.b.slice(0, 300)) ? 'Mumbai' : secUse && secUse !== 'Mumbai' ? secUse : guessPlace(x.h, x.b), pics: [] }));
+  const list = found.map((x) => ({ ...x, s: firstSentences(x.b), place: sec ? sec : secUse === 'Business' || ((x.h + ' ' + x.b.slice(0, 500)).match(BIZ) || []).length >= 4 ? 'Business' : MUMBAI_RE.test(x.h + ' ' + x.b.slice(0, 300)) ? 'Mumbai' : secUse && secUse !== 'Mumbai' ? secUse : guessPlace(x.h, x.b), pics: [] }));
   for (const im of p.imgs?.[i] || []) { const st = photoOwner(im, list); if (st && st.pics.length < 2) st.pics.push(im); }
   addStories(p, i, list);
   if (!p.readPages.includes(i)) p.readPages.push(i);
@@ -258,7 +258,7 @@ async function run(p, key, onUpdate, feeder) {
 export async function addPaper(files, key, onUpdate) {
   const isPdf = files.length === 1 && /pdf/i.test(files[0].type || files[0].name);
   const id = 'p' + Date.now();
-  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 9, status: 'loading', error: '' };
+  const p = { id, name: isPdf ? files[0].name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').slice(0, 50) : 'My newspaper', at: Date.now(), day: today(), pages: 0, readPages: [], labels: [], stories: [], readIds: [], tl: [], dims: [], imgs: [], text: [], enriched: [], v: 10, status: 'loading', error: '' };
   PAPERS.list.unshift(p); onUpdate();
   const feeder = async (push) => {
     if (isPdf) await pdfPages(files[0], async (blob, i, n, tl, dims, imgs) => { await tx('pages', 'readwrite', (s) => s.put(blob, id + ':' + i)); p.tl[i] = tl; p.dims[i] = dims; p.imgs[i] = imgs; p.text[i] = looksReadable(tl); p.pages = i + 1; p.total = n; push(i); });
