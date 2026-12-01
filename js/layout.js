@@ -186,4 +186,21 @@ export function pageSection(items, H) {
   for (const [name, re] of PAGE_SECS) if (re.test(top)) return name;
   return '';
 }
+// section labels printed part-way down a page ("TIMES NATION | Delimitation Debate" on a sports page)
+const ZONE_SQ = [['Mumbai', /^TIMESCITY/], ['India', /^TIMESNATION/], ['World', /^TIMESGLOBAL/], ['Business', /^TIMESBUSINESS|^BUSINESSTIMES/], ['Sports', /^TIMESSPORT/], ['Entertainment', /^BOMBAYTIMES|^BACKBEAT|^MUMBAIISTALKINGABOUT/], ['Opinion', /^ATHOUGHTFORTODAY|^INALLPOLITICS/]];
+export function pageZones(items, H) {
+  const rows = [];
+  for (const t of [...items].sort((a, b) => a[1] - b[1] || a[0] - b[0])) {
+    if (t[3] < 12) continue;
+    const r = rows.find((r) => Math.abs(r.y - t[1]) < t[3] * 0.4); if (r) r.t.push(t); else rows.push({ y: t[1], t: [t] });
+  }
+  const zones = [];
+  for (const r of rows) {
+    if (r.y < H * 0.07) continue; // the page's own top label is handled by pageSection
+    r.t.sort((a, b) => a[0] - b[0]);
+    const sq = r.t.map((t) => t[4]).join('').replace(/[^a-z]/gi, '').toUpperCase();
+    for (const [name, re] of ZONE_SQ) if (re.test(sq)) { zones.push([r.y, name]); break; }
+  }
+  return zones;
+}
 export const MUMBAI_RE = MUM;
